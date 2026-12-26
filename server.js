@@ -1,0 +1,1 @@
+const express=require('express');const app=express();app.use(express.static(__dirname));app.listen(3002,'0.0.0.0',()=>console.log('Night Run http://0.0.0.0:3002'));

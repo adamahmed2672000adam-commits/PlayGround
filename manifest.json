@@ -1,0 +1,10 @@
+{
+  "name": "Night Run — أسرار المدينة",
+  "short_name": "Night Run",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#060b14",
+  "theme_color": "#07111f",
+  "icons": []
+}
