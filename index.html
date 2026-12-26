@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Downtown 2-Minute Run</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101313;color:#fff;font-family:Arial Black,Impact,sans-serif;touch-action:none}canvas{display:block;width:100%;height:100%}.hud{position:absolute;inset:0;pointer-events:none}.top{display:flex;justify-content:space-between;padding:22px 28px}.brand{font-size:clamp(16px,2vw,28px);font-style:italic;text-shadow:3px 3px 0 #b64b22}.brand b{color:#ffcf38}.timer{font-size:clamp(38px,6vw,72px);line-height:.8;text-align:center;color:#fff;text-shadow:4px 4px 0 #222}.score{text-align:right}.score small{display:block;color:#aaa;font:700 12px Arial}.score b{display:block;font-size:clamp(22px,3vw,38px);color:#ffcf38}.trick{position:absolute;left:50%;bottom:18%;transform:translateX(-50%);text-align:center;font-size:clamp(18px,3vw,34px);text-shadow:3px 3px 0 #111;opacity:0}.trick.show{animation:pop .8s ease}.trick span{display:block;color:#ffcf38;font-size:.6em}@keyframes pop{0%{opacity:0;transform:translate(-50%,15px) scale(.8)}15%,70%{opacity:1;transform:translate(-50%,0) scale(1)}100%{opacity:0}}
+.controls{position:absolute;inset:auto 0 18px;display:none;justify-content:space-between;padding:0 20px}.pad,.actions{display:flex;gap:10px;pointer-events:auto}.btn{width:58px;height:58px;border:2px solid rgba(255,255,255,.5);border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font:bold 16px Arial;display:grid;place-items:center;user-select:none}.btn.big{width:68px;height:68px;background:rgba(255,185,43,.7);border-color:#fff}.btn:active{transform:scale(.92);background:#ffcf38;color:#111}@media(max-width:900px),(pointer:coarse){.controls{display:flex}.top{padding:14px}.brand{font-size:16px}}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(150deg,rgba(20,26,27,.8),rgba(10,10,10,.45));transition:.25s}.overlay.hidden{opacity:0;pointer-events:none}.card{text-align:center;text-transform:uppercase}.card h1{font-size:clamp(38px,8vw,84px);line-height:.82;margin:0;text-shadow:5px 5px 0 #b64b22}.card h1 span{color:#ffcf38}.card p{font:700 14px Arial;letter-spacing:3px}.start{pointer-events:auto;border:0;background:#ffcf38;color:#171717;padding:15px 28px;font:900 18px Arial;text-transform:uppercase;clip-path:polygon(7% 0,100% 0,93% 100%,0 100%);cursor:pointer}.start:active{background:#fff}</style>
+</head><body>
+<canvas id="c"></canvas>
+<div class="hud"><div class="top"><div class="brand">DOWNTOWN <b>2 MINUTE RUN</b></div><div class="timer" id="timer">2:00</div><div class="score"><small>SCORE</small><b id="score">000000</b></div></div><div class="trick" id="trick">KICKFLIP<span>+500</span></div><div class="controls"><div class="pad"><div class="btn" data-key="left">◀</div><div class="btn" data-key="right">▶</div></div><div class="actions"><div class="btn" data-key="trick">TRICK</div><div class="btn big" data-key="jump">JUMP</div></div></div></div>
+<div class="overlay" id="overlay"><div class="card"><h1>DOWNTOWN<br><span>2 MINUTE RUN</span></h1><p>Find lines · Land tricks · Beat the clock</p><button class="start" id="start">Start Run</button></div></div>
+<script>
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');let W,H,dpr;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+const keys={};let started=false,paused=false,time=120,score=0,combo=1,comboTimer=0,gameOver=false;
+const sk={x:0,z:14,vx:0,vz:0,angle:0,air:0,vy:0,spin:0,grind:false};
+const rails=[{x:-8,z:-2,len:9},{x:8,z:-12,len:8}], ramps=[{x:-13,z:-8,w:6,h:3},{x:13,z:8,w:6,h:3},{x:0,z:-18,w:8,h:4}], collectibles=[];
+for(let i=0;i<18;i++)collectibles.push({x:-18+((i*7)%36),z:-18+(i%6)*7,got:false});
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key===' '){keys.jump=true;e.preventRepeat=true}if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key))e.preventDefault()});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+document.querySelectorAll('.btn').forEach(b=>{const k=b.dataset.key;const down=e=>{e.preventDefault();keys[k]=true};const up=e=>{e.preventDefault();keys[k]=false};b.addEventListener('pointerdown',down);b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up)});
+function project(x,y,z){const camD=18,camH=10;let dx=x-sk.x,dz=z-sk.z;let rx=dx*Math.cos(-sk.angle)-dz*Math.sin(-sk.angle),rz=dx*Math.sin(-sk.angle)+dz*Math.cos(-sk.angle);rz+=camD;if(rz<1)return null;let f=Math.min(W,H)*.78;return{x:W/2+rx*f/rz,y:H*.58-(y-sk.air)*f/rz,r:f/rz}}
+function poly(points,fill,stroke){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke()}}
+function line(a,b,col,w=1){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke()}
+function groundTile(x,z,c){let a=project(x,z,0);return a}
+function addTrick(name){score+=500*combo;combo=Math.min(5,combo+1);comboTimer=2.5;let el=document.getElementById('trick');el.innerHTML=name+'<span>+'+(500*(combo-1||1))+'</span>';el.classList.remove('show');void el.offsetWidth;el.classList.add('show')}
+function update(dt){if(!started||paused||gameOver)return;time-=dt;if(time<=0){time=0;gameOver=true;document.querySelector('.card h1').innerHTML='RUN OVER';document.querySelector('.card p').innerHTML='FINAL SCORE '+String(score).padStart(6,'0');document.querySelector('.start').textContent='Run Again';document.getElementById('overlay').classList.remove('hidden');return}
+ comboTimer-=dt;if(comboTimer<=0)combo=1;let left=keys.arrowleft||keys.a||keys.left,right=keys.arrowright||keys.d||keys.right,forward=keys.arrowup||keys.w,back=keys.arrowdown||keys.s;
+ let accel=18;if(forward)sk.vz-=Math.cos(sk.angle)*accel*dt;if(back)sk.vz+=Math.cos(sk.angle)*accel*dt;if(left){sk.vx-=accel*.65*dt;sk.angle-=dt*.85}if(right){sk.vx+=accel*.65*dt;sk.angle+=dt*.85}sk.vx*=Math.pow(.08,dt);sk.vz*=Math.pow(.08,dt);sk.x+=sk.vx*dt;sk.z+=sk.vz*dt;sk.x=Math.max(-22,Math.min(22,sk.x));sk.z=Math.max(-22,Math.min(22,sk.z));
+ let ramp=ramps.find(r=>Math.abs(sk.x-r.x)<r.w/2&&Math.abs(sk.z-r.z)<r.w/2);if(ramp&&sk.air<=.01&&forward){sk.vy=8+ramp.h*.5}if((keys.jump||keys[' '])&&sk.air<=.01){sk.vy=8;addTrick('OLLIE');keys.jump=false;keys[' ']=false}
+ sk.vy-=20*dt;sk.air+=sk.vy*dt;if(sk.air<0){sk.air=0;sk.vy=0}
+ if(keys.trick&&sk.air>0.05){sk.spin+=dt*7;if(!sk.trickDone){sk.trickDone=true;addTrick(['KICKFLIP','HEELFLIP','BIGSPIN','360 FLIP'][Math.floor(Math.random()*4)])}}if(!keys.trick)sk.trickDone=false;
+ collectibles.forEach(c=>{if(!c.got&&Math.hypot(sk.x-c.x,sk.z-c.z)<1.3){c.got=true;score+=250;addTrick('GRAB +250')}});
+ document.getElementById('timer').textContent=Math.floor(time/60)+':'+String(Math.ceil(time%60)).padStart(2,'0');document.getElementById('score').textContent=String(score).padStart(6,'0')}
+function draw(){ctx.clearRect(0,0,W,H);let sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#8ec9ce');sky.addColorStop(.55,'#d9b98b');sky.addColorStop(1,'#7d765e');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // skyline
+ for(let i=-12;i<13;i++){let h=1.5+((i*37)%5)*.7,x=i*4;let a=project(x,h,-25),b=project(x+3,h,-25),c=project(x+3,0,-25),d=project(x,0,-25);if(a&&b&&c&&d)poly([a,b,c,d],'#59646a');}
+ // ground grid
+ for(let z=-24;z<24;z+=2)for(let x=-24;x<24;x+=2){let p=project(x,0,z),q=project(x+2,0,z),r=project(x+2,0,z+2),s=project(x,0,z+2);if(p&&q&&r&&s)poly([p,q,r,s],(x+z)%4==0?'#5d6260':'#686d69','#777')}
+ // objects sorted roughly by depth
+ let objects=[];collectibles.forEach(c=>{if(!c.got)objects.push({z:c.z,t:'coin',c})});rails.forEach(r=>objects.push({z:r.z,t:'rail',r}));ramps.forEach(r=>objects.push({z:r.z,t:'ramp',r}));objects.push({z:sk.z,t:'skater'});objects.sort((a,b)=>b.z-a.z);
+ objects.forEach(o=>{if(o.t==='coin'){let p=project(o.c.x,1+Math.sin(performance.now()/300+o.c.z)*.12,o.c.z);if(p){ctx.fillStyle='#ffcf38';ctx.beginPath();ctx.arc(p.x,p.y,p.r*.38,0,7);ctx.fill();ctx.strokeStyle='#fff1a6';ctx.stroke()}}if(o.t==='rail'){let r=o.r,a=project(r.x-r.len/2,.22,r.z),b=project(r.x+r.len/2,.22,r.z);if(a&&b){line(a,b,'#d5d7d4',8);line(a,b,'#777',3)}}if(o.t==='ramp'){let r=o.r,a=project(r.x-r.w/2,0,r.z+r.w/2),b=project(r.x+r.w/2,0,r.z+r.w/2),c=project(r.x+r.w/2,r.h,r.z-r.w/2),d=project(r.x-r.w/2,r.h,r.z-r.w/2);if(a&&b&&c&&d)poly([a,b,c,d],'#b8ada0','#e5ded2')}});
+ // skater board and body
+ let p=project(sk.x,.55+sk.air,sk.z);if(p){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(sk.angle+sk.spin);ctx.fillStyle='#171717';ctx.fillRect(-p.r*.45,-p.r*.12,p.r*.9,p.r*.24);ctx.fillStyle='#e9e3cf';ctx.fillRect(-p.r*.2,-p.r*.55,p.r*.4,p.r*.7);ctx.fillStyle='#a84a2c';ctx.beginPath();ctx.arc(0,-p.r*.75,p.r*.22,0,7);ctx.fill();ctx.restore()}
+ // graffiti
+ ctx.fillStyle='#c8d7cf';ctx.font='900 '+Math.max(12,W*.018)+'px Arial';ctx.textAlign='right';ctx.fillText('NO BRAKES',W-30,H*.72)}
+let last=performance.now();function loop(now){let dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+document.getElementById('start').onclick=()=>{if(gameOver){score=0;time=120;gameOver=false;Object.assign(sk,{x:0,z:14,vx:0,vz:0,angle:0,air:0,vy:0,spin:0});collectibles.forEach(c=>c.got=false);document.querySelector('.card h1').innerHTML='DOWNTOWN<br><span>2 MINUTE RUN</span>';document.querySelector('.card p').innerHTML='Find lines · Land tricks · Beat the clock';document.querySelector('.start').textContent='Start Run'}started=true;paused=false;document.getElementById('overlay').classList.add('hidden')};
+</script></body></html>
