@@ -17,12 +17,26 @@ for(let i=0;i<18;i++){const a=i*2.4,r=25+(i%5)*8;box(Math.cos(a)*r,Math.sin(a)*r
 for(let i=0;i<28;i++){const x=(Math.random()-.5)*115,z=(Math.random()-.5)*115;if(Math.abs(x)<8&&Math.abs(z)<8)continue;const tr=new THREE.Mesh(new THREE.CylinderGeometry(.35,.55,3,7),new THREE.MeshStandardMaterial({color:0x5a4632}));tr.position.set(x,1.5,z);tr.castShadow=true;scene.add(tr);const cr=new THREE.Mesh(new THREE.ConeGeometry(2.2,5,8),new THREE.MeshStandardMaterial({color:0x405238}));cr.position.set(x,5,z);cr.castShadow=true;scene.add(cr)}
 
 const player={pos:new THREE.Vector3(0,0,10),yaw:0,hp:100,mag:30,reserve:90,fireCooldown:0,reloading:false};
-function makeCharacter(color){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.CapsuleGeometry(.42,1.1,4,8),new THREE.MeshStandardMaterial({color}));body.position.y=1.35;body.castShadow=true;g.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.35,12,8),new THREE.MeshStandardMaterial({color:0xc69b78}));head.position.y=2.35;head.castShadow=true;g.add(head);const gun=new THREE.Mesh(new THREE.BoxGeometry(.12,.12,.9),new THREE.MeshStandardMaterial({color:0x252825}));gun.position.set(.48,1.5,.25);gun.rotation.x=-.08;g.add(gun);scene.add(g);return g}
-const playerMesh=makeCharacter(0x4e78a0);playerMesh.position.copy(player.pos);
+function makeCharacter(color, isPlayer=false){
+ const g=new THREE.Group(); const skin=new THREE.MeshStandardMaterial({color:0xb98d68,roughness:.75});
+ const cloth=new THREE.MeshStandardMaterial({color,roughness:.82});
+ const armor=new THREE.MeshStandardMaterial({color: isPlayer?0x26384a:0x30352c,roughness:.6,metalness:.12});
+ const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.85,5,10),armor); torso.position.set(0,1.45,0); torso.scale.set(.82,1,.55); torso.castShadow=true; g.add(torso);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.34,18,12),skin); head.position.set(0,2.34,.02); head.scale.set(.82,1,.88); head.castShadow=true; g.add(head);
+ const helmet=new THREE.Mesh(new THREE.SphereGeometry(.355,16,8,0,Math.PI*2,0,Math.PI*.48),armor); helmet.position.set(0,2.42,.02); helmet.castShadow=true; g.add(helmet);
+ function limb(w,h,mat,x,y,z){const m=new THREE.Mesh(new THREE.CapsuleGeometry(w,h,5,8),mat);m.position.set(x,y,z);m.castShadow=true;g.add(m);return m}
+ const armL=limb(.12,.72,cloth,-.57,1.38,.08);const armR=limb(.12,.72,cloth,.57,1.38,.08);armL.rotation.z=.12;armR.rotation.z=-.12;
+ const legL=limb(.16,.82,cloth,-.22,.55,0);const legR=limb(.16,.82,cloth,.22,.55,0);
+ const gun=new THREE.Mesh(new THREE.BoxGeometry(.15,.14,1.18),new THREE.MeshStandardMaterial({color:0x171a17,roughness:.35,metalness:.7}));gun.position.set(.48,1.48,.56);gun.rotation.x=-.06;gun.castShadow=true;g.add(gun);
+ const muzzle=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.24,8),new THREE.MeshStandardMaterial({color:0x111111,metalness:.8}));muzzle.rotation.x=Math.PI/2;muzzle.position.set(.48,1.48,1.12);g.add(muzzle);
+ g.userData={torso,head,armL,armR,legL,legR,gun,walk:0};scene.add(g);return g
+}
+const playerMesh=makeCharacter(0x4e78a0,true);playerMesh.position.copy(player.pos);
 const bots=[];for(let i=0;i<17;i++){const a=Math.random()*Math.PI*2,r=18+Math.random()*35;const b={mesh:makeCharacter(i%3===0?0x9b4b46:0x4d5a42),pos:new THREE.Vector3(Math.cos(a)*r,0,Math.sin(a)*r),hp:70,cd:Math.random()*2,dir:Math.random()*6.28};b.mesh.position.copy(b.pos);bots.push(b)}
 const weapons=[];for(let i=0;i<8;i++){const a=Math.random()*Math.PI*2,r=8+Math.random()*42;const w={pos:new THREE.Vector3(Math.cos(a)*r,0,Math.sin(a)*r),taken:false};const mesh=new THREE.Mesh(new THREE.BoxGeometry(.65,.12,.18),new THREE.MeshStandardMaterial({color:i%2?0x252525:0x80704b,metalness:.5}));mesh.position.copy(w.pos);mesh.position.y=.3;scene.add(mesh);w.mesh=mesh;weapons.push(w)}
 
 let keys={},touchMove={x:0,y:0},started=false,last=performance.now(),time=180,gameOver=false;
+let crouched=false, sprinting=false, aiming=false, verticalVelocity=0, grounded=true;
 let level=Number(localStorage.getItem('lastZoneLevel')||1), difficulty='NORMAL';
 const levelNames=['OUTSKIRTS','FOREST FRONT','WAR DISTRICT'];
 const levelSelect=document.getElementById('levelSelect');const difficultyEl=document.getElementById('difficulty');
@@ -40,7 +54,11 @@ function end(win){gameOver=true;document.getElementById('over').className='';doc
 document.getElementById('play').onclick=()=>{applyLevel();started=true;document.getElementById('menu').className='hidden'};document.getElementById('again').onclick=()=>location.reload();
 
 function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-last)/1000,.05);last=now;if(started&&!gameOver){time-=dt;if(time<=0)end(true);document.getElementById('timer').textContent=`${String(Math.floor(time/60)).padStart(2,'0')}:${String(Math.floor(time%60)).padStart(2,'0')}`;player.fireCooldown-=dt;
- let mx=(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchMove.x,my=(keys.KeyS?1:0)-(keys.KeyW?1:0)+touchMove.y;if(Math.abs(mx)+Math.abs(my)>1){const l=Math.hypot(mx,my);mx/=l;my/=l}
+ let mx=(keys.KeyD?1:0)-(keys.KeyA?1:0)+touchMove.x,my=(keys.KeyS?1:0)-(keys.KeyW?1:0)+touchMove.y;
+sprinting=keys.ShiftLeft||keys.ShiftRight||(!aiming&&my<-.7);crouched=keys.KeyC||keys.ControlLeft;
+if(keys.Space&&grounded){verticalVelocity=6.2;grounded=false}
+verticalVelocity-=14*dt;player.pos.y+=verticalVelocity*dt;if(player.pos.y<=0){player.pos.y=0;verticalVelocity=0;grounded=true}
+if(Math.abs(mx)+Math.abs(my)>1){const l=Math.hypot(mx,my);mx/=l;my/=l}
  player.yaw-=aimX*.018;if(keys.ArrowLeft)player.yaw+=.035;if(keys.ArrowRight)player.yaw-=.035;aimX*=.5;
  const sin=Math.sin(player.yaw),cos=Math.cos(player.yaw);const vx=(mx*cos-my*sin)*9*dt,vz=(mx*sin+my*cos)*9*dt;player.pos.x+=vx;player.pos.z+=vz;player.pos.x=Math.max(-64,Math.min(64,player.pos.x));player.pos.z=Math.max(-64,Math.min(64,player.pos.z));playerMesh.position.copy(player.pos);playerMesh.rotation.y=player.yaw;
  const camBehind=new THREE.Vector3(-sin*7,5.2,-cos*7);camera.position.lerp(player.pos.clone().add(camBehind),.12);camera.lookAt(player.pos.clone().add(new THREE.Vector3(sin*8,1.4,cos*8)));
